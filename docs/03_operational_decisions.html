@@ -1,0 +1,278 @@
+<!doctype html><meta charset=utf-8><title>03_operational_decisions</title>
+<style>body{font:16px system-ui;margin:4%;color:#123345}pre{padding:1em;background:#eff6f6;overflow:auto}td,th{padding:5px}h2{color:#00675c}</style>
+<h2>Intervention economics • Synthetic data</h2>Costs and success rates are hypothetical. Review the highest ranked feasible actions per UTC day.
+<pre># Compare the risk floor with the break-even score by priority.
+for service, loss in [(&#x27;Standard&#x27;, 60), (&#x27;Express&#x27;, 90)]:
+    print(f&#x27;{service} break-even probability at 40% success and 5 units expense = {5/(loss*.4):.1%}&#x27;)</pre>
+<pre>Standard break-even probability at 40% success and 5 units expense = 20.8%
+Express break-even probability at 40% success and 5 units expense = 13.9%
+</pre>
+<pre>import json
+import pandas as pd
+from data import OUT, FEATURES, split, quality, features
+from operations import queue, compare, drift, observed
+from model import reg, clf
+x = pd.read_parquet(OUT/&#x27;history.parquet&#x27;)
+a,b,c = split(x)
+test = pd.read_parquet(OUT/&#x27;test.parquet&#x27;)
+report = json.loads((OUT/&#x27;report.json&#x27;).read_text())</pre>
+<pre>print(queue(test).head()[[&#x27;id&#x27;,&#x27;risk&#x27;,&#x27;loss&#x27;,&#x27;value&#x27;]])
+pd.concat({k:compare(test,capacity=k,expense=5,success=.4,penalty=60) for k in [5,20,50]})</pre>
+<pre>          id      risk  loss      value
+93625  93625  0.784700  90.0  23.249210
+94753  94753  0.690759  90.0  19.867318
+86563  86563  0.678948  90.0  19.442130
+83683  83683  0.671865  90.0  19.187122
+99083  99083  0.669877  90.0  19.115565
+</pre>
+<div>
+<style scoped>
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th></th>
+      <th>policy</th>
+      <th>actions</th>
+      <th>expected_net</th>
+      <th>replay_net</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th rowspan="3" valign="top">5</th>
+      <th>0</th>
+      <td>risk</td>
+      <td>279</td>
+      <td>2742.171933</td>
+      <td>2253.0</td>
+    </tr>
+    <tr>
+      <th>1</th>
+      <td>value</td>
+      <td>279</td>
+      <td>3124.623262</td>
+      <td>3321.0</td>
+    </tr>
+    <tr>
+      <th>2</th>
+      <td>none</td>
+      <td>0</td>
+      <td>0.000000</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th rowspan="3" valign="top">20</th>
+      <th>0</th>
+      <td>risk</td>
+      <td>899</td>
+      <td>6965.798045</td>
+      <td>6653.0</td>
+    </tr>
+    <tr>
+      <th>1</th>
+      <td>value</td>
+      <td>899</td>
+      <td>7291.766840</td>
+      <td>7193.0</td>
+    </tr>
+    <tr>
+      <th>2</th>
+      <td>none</td>
+      <td>0</td>
+      <td>0.000000</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th rowspan="3" valign="top">50</th>
+      <th>0</th>
+      <td>risk</td>
+      <td>1205</td>
+      <td>8675.770919</td>
+      <td>8291.0</td>
+    </tr>
+    <tr>
+      <th>1</th>
+      <td>value</td>
+      <td>1205</td>
+      <td>8675.770919</td>
+      <td>8291.0</td>
+    </tr>
+    <tr>
+      <th>2</th>
+      <td>none</td>
+      <td>0</td>
+      <td>0.000000</td>
+      <td>0.0</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<h2>Simulated monitoring</h2>Replay net uses realized labels with assumed efficacy. It cannot measure treatment effects. Compare peak season with training and check label maturity.
+<pre>print(observed(test,pd.Timestamp(&#x27;2025-12-31&#x27;,tz=&#x27;UTC&#x27;)))
+drift(pd.read_parquet(OUT/&#x27;reference.parquet&#x27;),test)</pre>
+<pre>             error           brier      
+              mean  size      mean  size
+dispatch                                
+2025-11   8.954380  8114  0.128902  8114
+2025-12   8.779545  7690  0.125019  7690
+</pre>
+<div>
+<style scoped>
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>feature</th>
+      <th>psi</th>
+      <th>missing_change</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>13</th>
+      <td>carrier_rate</td>
+      <td>4.693678</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>16</th>
+      <td>prior_load</td>
+      <td>3.624856</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>7</th>
+      <td>load</td>
+      <td>1.268407</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>18</th>
+      <td>risk</td>
+      <td>0.495498</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>14</th>
+      <td>route_rate</td>
+      <td>0.431246</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>8</th>
+      <td>rain</td>
+      <td>0.402341</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>12</th>
+      <td>processing</td>
+      <td>0.359585</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>19</th>
+      <td>eta</td>
+      <td>0.033870</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>15</th>
+      <td>route_hours</td>
+      <td>0.023298</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>4</th>
+      <td>route</td>
+      <td>0.016658</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>11</th>
+      <td>budget</td>
+      <td>0.007831</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>6</th>
+      <td>kg</td>
+      <td>0.002445</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>17</th>
+      <td>volume</td>
+      <td>0.002394</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>1</th>
+      <td>warehouse</td>
+      <td>0.002208</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>5</th>
+      <td>km</td>
+      <td>0.001773</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>10</th>
+      <td>weekday</td>
+      <td>0.001377</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>9</th>
+      <td>hour</td>
+      <td>0.001260</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>2</th>
+      <td>carrier</td>
+      <td>0.001115</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>0</th>
+      <td>country</td>
+      <td>0.000360</td>
+      <td>0.0</td>
+    </tr>
+    <tr>
+      <th>3</th>
+      <td>service</td>
+      <td>0.000025</td>
+      <td>0.0</td>
+    </tr>
+  </tbody>
+</table>
+</div>

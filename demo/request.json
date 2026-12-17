@@ -1,0 +1,20 @@
+{
+  "country":"Thailand",
+  "warehouse":"W7",
+  "carrier":"C0",
+  "service":"Standard",
+  "route":"R36",
+  "km":301.0,
+  "kg":1.81,
+  "load":0.758,
+  "rain":0,
+  "hour":0,
+  "weekday":5,
+  "budget":43.25,
+  "processing":17.7,
+  "carrier_rate":0.0693019222,
+  "route_rate":0.065920398,
+  "route_hours":31.5687258154,
+  "prior_load":0.6298246898,
+  "volume":22.0
+}

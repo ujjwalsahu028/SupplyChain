@@ -1,0 +1,226 @@
+<!doctype html><meta charset=utf-8><title>01_logistics_eda</title>
+<style>body{font:16px system-ui;margin:4%;color:#123345}pre{padding:1em;background:#eff6f6;overflow:auto}td,th{padding:5px}h2{color:#00675c}</style>
+<h2>Logistics EDA • Synthetic shipments</h2>Seed 42. Inspect UTC event quality before comparing regions. All results describe the simulator.
+<pre># Read the reconciled SQLite mart before examining individual rows.
+import sqlite3
+with sqlite3.connect(&#x27;file:artifacts/supply.db?mode=ro&#x27;, uri=True) as con:
+    for region, n, rate in con.execute(&#x27;SELECT country, count(*), avg(late) FROM facts GROUP BY country ORDER BY avg(late) DESC&#x27;):
+        print(f&#x27;{region:14} {n:6,} dispatches   {rate:.1%} late&#x27;)</pre>
+<pre>Philippines    15,063 dispatches   15.3% late
+Indonesia      26,996 dispatches   13.4% late
+Malaysia       16,089 dispatches   9.3% late
+Vietnam        16,830 dispatches   8.8% late
+Singapore       9,911 dispatches   8.5% late
+Thailand       15,111 dispatches   8.3% late
+</pre>
+<pre>import json
+import pandas as pd
+from data import OUT, FEATURES, split, quality, features
+from operations import queue, compare, drift, observed
+from model import reg, clf
+x = pd.read_parquet(OUT/&#x27;history.parquet&#x27;)
+a,b,c = split(x)
+test = pd.read_parquet(OUT/&#x27;test.parquet&#x27;)
+report = json.loads((OUT/&#x27;report.json&#x27;).read_text())</pre>
+<pre>print(quality(x))
+print(x.hours.describe(percentiles=[.5,.9,.99]))
+x.groupby([&#x27;country&#x27;,&#x27;service&#x27;]).agg(shipments=(&#x27;id&#x27;,&#x27;size&#x27;),late_rate=(&#x27;late&#x27;,&#x27;mean&#x27;),hours=(&#x27;hours&#x27;,&#x27;mean&#x27;))</pre>
+<pre>{&#x27;duplicates&#x27;: 0, &#x27;missing&#x27;: 0, &#x27;timestamps&#x27;: 0, &#x27;targets&#x27;: 0, &#x27;sequence&#x27;: 0, &#x27;distance&#x27;: 0, &#x27;weight&#x27;: 0, &#x27;warehouse&#x27;: 0, &#x27;carrier&#x27;: 0, &#x27;outcome&#x27;: 0, &#x27;timezone&#x27;: 0}
+count    100000.000000
+mean         42.728565
+std          20.531431
+min           6.450000
+50%          38.333333
+90%          71.016667
+99%         105.800000
+max         181.666667
+Name: hours, dtype: float64
+</pre>
+<div>
+<style scoped>
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th></th>
+      <th>shipments</th>
+      <th>late_rate</th>
+      <th>hours</th>
+    </tr>
+    <tr>
+      <th>country</th>
+      <th>service</th>
+      <th></th>
+      <th></th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th rowspan="2" valign="top">Indonesia</th>
+      <th>Express</th>
+      <td>8093</td>
+      <td>0.143704</td>
+      <td>42.857179</td>
+    </tr>
+    <tr>
+      <th>Standard</th>
+      <td>18903</td>
+      <td>0.129292</td>
+      <td>58.248124</td>
+    </tr>
+    <tr>
+      <th rowspan="2" valign="top">Malaysia</th>
+      <th>Express</th>
+      <td>4767</td>
+      <td>0.097126</td>
+      <td>28.365307</td>
+    </tr>
+    <tr>
+      <th>Standard</th>
+      <td>11322</td>
+      <td>0.091592</td>
+      <td>38.644291</td>
+    </tr>
+    <tr>
+      <th rowspan="2" valign="top">Philippines</th>
+      <th>Express</th>
+      <td>4619</td>
+      <td>0.164538</td>
+      <td>36.744995</td>
+    </tr>
+    <tr>
+      <th>Standard</th>
+      <td>10444</td>
+      <td>0.148315</td>
+      <td>49.022174</td>
+    </tr>
+    <tr>
+      <th rowspan="2" valign="top">Singapore</th>
+      <th>Express</th>
+      <td>2996</td>
+      <td>0.086449</td>
+      <td>19.956575</td>
+    </tr>
+    <tr>
+      <th>Standard</th>
+      <td>6915</td>
+      <td>0.084888</td>
+      <td>26.001417</td>
+    </tr>
+    <tr>
+      <th rowspan="2" valign="top">Thailand</th>
+      <th>Express</th>
+      <td>4580</td>
+      <td>0.083406</td>
+      <td>30.184265</td>
+    </tr>
+    <tr>
+      <th>Standard</th>
+      <td>10531</td>
+      <td>0.082898</td>
+      <td>41.344714</td>
+    </tr>
+    <tr>
+      <th rowspan="2" valign="top">Vietnam</th>
+      <th>Express</th>
+      <td>5080</td>
+      <td>0.085630</td>
+      <td>35.224744</td>
+    </tr>
+    <tr>
+      <th>Standard</th>
+      <td>11750</td>
+      <td>0.089362</td>
+      <td>49.218021</td>
+    </tr>
+  </tbody>
+</table>
+</div>
+<h2>Processing versus transit</h2>Investigate high processing times alongside load. Carrier rankings are sensitive to route mix.
+<pre>print(x.groupby(&#x27;warehouse&#x27;)[[&#x27;load&#x27;,&#x27;processing&#x27;,&#x27;late&#x27;]].mean().sort_values(&#x27;processing&#x27;))
+x.groupby(&#x27;carrier&#x27;)[[&#x27;km&#x27;,&#x27;hours&#x27;,&#x27;late&#x27;]].mean()</pre>
+<pre>               load  processing      late
+warehouse                                
+W8         0.563678    4.529557  0.083195
+W10        0.564278    4.531536  0.139276
+W6         0.564090    4.533850  0.078162
+W2         0.564486    4.572918  0.087704
+W4         0.560287    4.583963  0.128226
+W0         0.562237    4.620315  0.078131
+W5         0.661299    5.240498  0.138957
+W3         0.663983    5.240528  0.098735
+W9         0.662758    5.293631  0.093303
+W7         0.662580    5.294638  0.088050
+W11        0.664931    5.323325  0.167331
+W1         0.661529    5.324159  0.092619
+</pre>
+<div>
+<style scoped>
+    .dataframe tbody tr th:only-of-type {
+        vertical-align: middle;
+    }
+
+    .dataframe tbody tr th {
+        vertical-align: top;
+    }
+
+    .dataframe thead th {
+        text-align: right;
+    }
+</style>
+<table border="1" class="dataframe">
+  <thead>
+    <tr style="text-align: right;">
+      <th></th>
+      <th>km</th>
+      <th>hours</th>
+      <th>late</th>
+    </tr>
+    <tr>
+      <th>carrier</th>
+      <th></th>
+      <th></th>
+      <th></th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <th>C0</th>
+      <td>610.512687</td>
+      <td>40.399834</td>
+      <td>0.079058</td>
+    </tr>
+    <tr>
+      <th>C1</th>
+      <td>610.103008</td>
+      <td>41.853926</td>
+      <td>0.096465</td>
+    </tr>
+    <tr>
+      <th>C2</th>
+      <td>606.327892</td>
+      <td>43.490134</td>
+      <td>0.119144</td>
+    </tr>
+    <tr>
+      <th>C3</th>
+      <td>611.800291</td>
+      <td>45.195231</td>
+      <td>0.145797</td>
+    </tr>
+  </tbody>
+</table>
+</div>
